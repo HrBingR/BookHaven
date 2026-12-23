@@ -172,7 +172,7 @@ def check_otp(token_state):
         user.last_used_otp = otp
         user.last_login = datetime.now(timezone.utc)
         session.commit()
-        token = generate_token(user_id=user.id, user_email=user.email)
+        token = generate_token(user_id=user.id, user_email=user.email, user_role=user.role)
         return jsonify({'token': token}), 200
     except Exception as e:
         session.rollback()

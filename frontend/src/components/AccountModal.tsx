@@ -1,3 +1,4 @@
+import KindleForm from './KindleForm';
 import React, {useEffect, useState} from 'react';
 import { Button, Form, Alert, Modal } from 'react-bootstrap';
 import apiClient from '../utilities/apiClient';
@@ -11,7 +12,7 @@ type AccountModalProps = {
 };
 
 const AccountModal: React.FC<AccountModalProps> = ({ onClose, show }) => {
-    const [view, setView] = useState<'main' | 'change-password' | 'mfa-setup' | 'link-oidc' | 'unlink-oidc'>('main');
+    const [view, setView] = useState<'main' | 'kindle' | 'change-password' | 'mfa-setup' | 'link-oidc' | 'unlink-oidc'>('main');
     const [oldPassword, setOldPassword] = useState('');
     const [newPassword, setNewPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
@@ -139,6 +140,8 @@ const AccountModal: React.FC<AccountModalProps> = ({ onClose, show }) => {
 
     function renderView() {
         switch (view) {
+            case "kindle":
+                return <KindleForm onBack={handleCancel} />;
             case "main":
                 return (
                     <div className="p-3">
@@ -148,6 +151,9 @@ const AccountModal: React.FC<AccountModalProps> = ({ onClose, show }) => {
                             onClick={() => setView('change-password')}
                         >
                             Change Password
+                        </Button>
+                        <Button variant={UI_BASE_COLOR} className="mb-3 w-100" onClick={() => setView('kindle')}>
+                            Send to Kindle
                         </Button>
                         {!isMfaEnabled && (
                             <Button

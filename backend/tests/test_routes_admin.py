@@ -1,5 +1,5 @@
 from models.users import Users
-from tests.conftest import db_session
+import pytest
 
 
 def test_get_all_users(client, db_session, headers):
@@ -11,7 +11,7 @@ def test_get_all_users(client, db_session, headers):
     users = response.json
 
     assert response.status_code == 200
-    assert users[0]["username"] == "administrator"
+    assert any(u["username"] == "administrator" and u["role"] == "admin" for u in users)
 
 def test_get_all_users_handles_exception(client, headers):
     """
@@ -43,123 +43,39 @@ def test_get_all_users_handles_exception(client, headers):
     # Ensure session was closed even after failure
     mock_session.close.assert_called_once()
 
-def test_change_user_admin_status_not_admin(client, db_session, headers_non_admin):
-    """
-    Test PATCH /api/admin/users/<user_id>/admin-status endpoint
-    """
-    # Change admin status
-    response = client.patch(
-        f"/api/admin/users/50/admin-status",
-        json={"is_admin": True},
-        headers=headers_non_admin
-    )
-    assert response.status_code == 403
-    assert response.json["error"] == "Forbidden. Admin access only."
+@pytest.mark.parametrize("auth,status", [
+    ("headers_non_admin", 403), (None, 401), ("headers_expired", 401),
+])
+def test_change_role_denied(client, db_session, request, auth, status):
+    headers = request.getfixturevalue(auth) if auth else {}
+    response = client.patch("/api/admin/users/50/role", json={"role": "admin"}, headers=headers)
+    assert response.status_code == status
+    assert db_session.get(Users, 50).role == "user"
 
-    # Verify change in the database
-    updated_user = db_session.query(Users).filter_by(id=50).first()
-    assert updated_user.is_admin is False
 
-def test_change_user_admin_status_no_token(client, db_session):
-    """
-    Test PATCH /api/admin/users/<user_id>/admin-status endpoint
-    """
-    # Change admin status
-    response = client.patch(
-        f"/api/admin/users/50/admin-status",
-        json={"is_admin": True},
-    )
-    assert response.status_code == 401
-    assert response.json["error"] == "Missing or invalid Authorization header."
+@pytest.mark.parametrize("target,role,status", [
+    (50, "unknown", 400), (50, True, 400), (2, "user", 400), (600, "admin", 404),
+])
+def test_change_role_invalid(client, db_session, headers, target, role, status):
+    response = client.patch(f"/api/admin/users/{target}/role", json={"role": role}, headers=headers)
+    assert response.status_code == status
+    assert "error" in response.json
+    assert db_session.get(Users, 2).role == "admin"
+    assert db_session.get(Users, 50).role == "user"
 
-    # Verify change in the database
-    updated_user = db_session.query(Users).filter_by(id=50).first()
-    assert updated_user.is_admin is False
 
-def test_change_user_admin_status_expired_token(client, db_session, headers_expired):
-    """
-    Test PATCH /api/admin/users/<user_id>/admin-status endpoint
-    """
-    # Change admin status
-    response = client.patch(
-        f"/api/admin/users/50/admin-status",
-        json={"is_admin": True},
-        headers=headers_expired
-    )
-    assert response.status_code == 401
-    assert response.json["error"] == "Invalid or expired token."
+def test_change_role(client, db_session, headers):
+    for role in ("editor", "admin", "user"):
+        response = client.patch("/api/admin/users/50/role", json={"role": role}, headers=headers)
+        assert response.status_code == 200
+        assert response.json["success"] is True
+        db_session.expire_all()
+        assert db_session.get(Users, 50).role == role
 
-    # Verify change in the database
-    updated_user = db_session.query(Users).filter_by(id=50).first()
-    assert updated_user.is_admin is False
 
-def test_change_user_admin_status_invalid_is_admin(client, db_session, headers):
+def test_change_role_exceptions(client, headers):
     """
-    Test PATCH /api/admin/users/<user_id>/admin-status endpoint
-    """
-    # Change admin status
-    response = client.patch(
-        f"/api/admin/users/50/admin-status",
-        json={"is_admin": "TEST"},
-        headers=headers
-    )
-    assert response.status_code == 400
-    assert response.json["error"] == "Invalid is_admin value provided. Must be a boolean."
-
-    # Verify change in the database
-    updated_user = db_session.query(Users).filter_by(id=50).first()
-    assert updated_user.is_admin is False
-
-def test_change_user_admin_status_self(client, db_session, headers):
-    """
-    Test PATCH /api/admin/users/<user_id>/admin-status endpoint
-    """
-    # Change admin status
-    response = client.patch(
-        f"/api/admin/users/2/admin-status",
-        json={"is_admin": False},
-        headers=headers
-    )
-    assert response.status_code == 400
-    assert response.json["error"] == "Admins cannot remove their own admin status."
-
-    # Verify change in the database
-    updated_user = db_session.query(Users).filter_by(id=2).first()
-    assert updated_user.is_admin is True
-
-def test_change_user_admin_status_not_exist(client, db_session, headers):
-    """
-    Test PATCH /api/admin/users/<user_id>/admin-status endpoint
-    """
-    # Change admin status
-    response = client.patch(
-        f"/api/admin/users/600/admin-status",
-        json={"is_admin": True},
-        headers=headers
-    )
-    assert response.status_code == 404
-    assert response.json["error"] == "User not found."
-
-def test_change_user_admin_status(client, db_session, headers):
-    """
-    Test PATCH /api/admin/users/<user_id>/admin-status endpoint
-    """
-    # Change admin status
-    response = client.patch(
-        f"/api/admin/users/50/admin-status",
-        json={"is_admin": True},
-        headers=headers
-    )
-    assert response.status_code == 200
-    assert "granted" in response.json["message"]
-
-    # Verify change in the database
-    updated_user = db_session.query(Users).filter_by(id=50).first()
-    assert updated_user.is_admin is True
-
-def test_change_user_admin_status_exceptions(client, headers):
-    """
-    Test the `change_user_admin_status` endpoint to ensure it handles exceptions and returns
+    Test the `change_role` endpoint to ensure it handles exceptions and returns
     the appropriate error message and status code.
     """
     # Mock the session and force it to raise an exception
@@ -174,8 +90,8 @@ def test_change_user_admin_status_exceptions(client, headers):
     with patch("routes.admin.get_session", mock_get_session):
         # Send a GET request to the /api/admin/users endpoint
         response = client.patch(
-            "/api/admin/users/50/admin-status",
-            json={"is_admin": True},
+            "/api/admin/users/50/role",
+            json={"role": "admin"},
             headers=headers
         )
 
@@ -209,23 +125,23 @@ def test_reset_user_password(client, db_session, headers):
     updated_user_hashed_pw = updated_user.password_hash
     assert bcrypt.checkpw("PASSWORD".encode('utf-8'),updated_user_hashed_pw.encode('utf-8'))
 
-def test_reset_user_password_generated(client, db_session, headers):
-    """
-    Test POST /api/admin/users/<user_id>/reset-password endpoint
-    """
-    response = client.post(
-        f"/api/admin/users/50/reset-password",
-        headers=headers
-    )
-    assert response.status_code == 200
-    assert response.json["success"] is True
+@pytest.mark.parametrize("payload", [None, {}, {"new_password": "  "}, {"new_password": 1}])
+def test_reset_user_password_missing(client, db_session, headers, payload):
+    user = db_session.get(Users, 50)
+    previous = user.password_hash
+    response = client.post("/api/admin/users/50/reset-password", headers=headers, json=payload)
+    assert response.status_code == 400
+    assert response.json["error"] == "No password submitted"
+    db_session.refresh(user)
+    assert user.password_hash == previous
+
 
 def test_reset_user_password_oidc(client, db_session, headers):
     """
     Test POST /api/admin/users/<user_id>/reset-password endpoint
     """
     response = client.post(
-        f"/api/admin/users/51/reset-password",
+        f"/api/admin/users/51/reset-password", json={"new_password": "ValidPass1!"},
         headers=headers
     )
     assert response.status_code == 400
@@ -236,7 +152,7 @@ def test_reset_user_password_not_exist(client, db_session, headers):
     Test POST /api/admin/users/<user_id>/reset-password endpoint
     """
     response = client.post(
-        f"/api/admin/users/600/reset-password",
+        f"/api/admin/users/600/reset-password", json={"new_password": "ValidPass1!"},
         headers=headers
     )
     assert response.status_code == 404
@@ -259,7 +175,7 @@ def test_reset_user_password_exceptions(client, headers):
     with patch("routes.admin.get_session", mock_get_session):
         # Send a GET request to the /api/admin/users endpoint
         response = client.post(
-            "/api/admin/users/50/reset-password",
+            "/api/admin/users/50/reset-password", json={"new_password": "ValidPass1!"},
             headers=headers
         )
         # Ensure the response is a 500 error
@@ -405,13 +321,19 @@ def test_register_user_exceptions(client, headers):
     mock_session.close.assert_called_once()
 
 def test_delete_user(client, db_session, headers):
+    user = Users(username="delete_me", email="delete_me@example.com", role="user")
+    db_session.add(user)
+    db_session.commit()
+    user_id = user.id
     response = client.delete(
-        "/api/admin/users/54/delete",
+        f"/api/admin/users/{user_id}/delete",
         headers=headers
     )
 
     assert response.status_code == 200
     assert response.json["message"] == "User successfully deleted."
+    db_session.expire_all()
+    assert db_session.get(Users, user_id) is None
 
 def test_delete_user_unknown_id(client, headers):
     response = client.delete(
@@ -597,7 +519,7 @@ def test_reset_user_mfa(client, headers, db_session, logs):
         email="other20@example.com",
         password_hash=hashed_password,
         auth_type="local",
-        is_admin=False,
+        role="user",
         mfa_enabled=True,
         mfa_secret="gAAAAABnjOwcZtzHFzIsOj2PRs7tyeJCeeZWOwrC8Nyp1DpVqMN1Lx-BuDD3r1UVVsn9dd0LijbpCDqBQSNyPAp1i7wWyVQp_A=="
     )

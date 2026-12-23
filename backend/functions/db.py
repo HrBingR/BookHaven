@@ -11,7 +11,7 @@ def get_database_url():
     elif config.DB_TYPE == 'mysql':
         return f"mysql+pymysql://{config.DB_USER}:{config.DB_PASSWORD}@{config.DB_HOST}:{config.DB_PORT or 3306}/{config.DB_NAME}"
     elif config.DB_TYPE == 'postgres':
-        return f"postgresql://{config.DB_USER}:{config.DB_PASSWORD}@{config.DB_HOST}:{config.DB_PORT or 5432}/{config.DB_NAME}"
+        return f"postgresql+psycopg2://{config.DB_USER}:{config.DB_PASSWORD}@{config.DB_HOST}:{config.DB_PORT or 5432}/{config.DB_NAME}"
     elif config.DB_TYPE == 'sqlite':
         return f"sqlite:///{config.DB_NAME}.db"
     else:

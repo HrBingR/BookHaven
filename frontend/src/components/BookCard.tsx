@@ -1,3 +1,4 @@
+import { KindleContext } from '../context/KindleContext';
 import React, {useState} from 'react';
 import { Card, Button, ButtonGroup, DropdownButton, Modal, Form, Alert } from 'react-bootstrap';
 import apiClient from '../utilities/apiClient';
@@ -20,6 +21,22 @@ const debounce = (cb: Function, delay: number = 300) => {
 };
 
 const BookCard: React.FC<BookCardProps> = ({ book, refreshBooks, isLoggedIn, userRole }) => {
+  const { settings, update } = React.useContext(KindleContext);
+  const [sending, setSending] = useState(false);
+  const [delivery, setDelivery] = useState<{ success: boolean; message: string } | null>(null);
+  const sendToKindle = async () => {
+    setSending(true);
+    setDelivery(null);
+    try {
+      const { data } = await apiClient.post(`/api/books/${encodeURIComponent(book.identifier)}/send-to-kindle`);
+      setDelivery({ success: true, message: data.message });
+    } catch (err) {
+      if ((err as { status?: number }).status === 409) update(null);
+      setDelivery({ success: false, message: (err as Error).message });
+    } finally {
+      setSending(false);
+    }
+  };
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +165,11 @@ const BookCard: React.FC<BookCardProps> = ({ book, refreshBooks, isLoggedIn, use
               </Card.Text>
           )}
         </Card.Body>
+        {delivery && (
+          <Alert variant={delivery.success ? 'success' : 'danger'} dismissible onClose={() => setDelivery(null)}>
+            {delivery.message}
+          </Alert>
+        )}
         <div className="card-footer">
           <ButtonGroup>
             <Button
@@ -165,6 +187,12 @@ const BookCard: React.FC<BookCardProps> = ({ book, refreshBooks, isLoggedIn, use
             >
               <i className="fas fa-download"></i>
             </Button>
+            {isLoggedIn && settings && (
+              <Button variant={UI_BASE_COLOR} title="Send to Kindle" aria-label="Send to Kindle"
+                      onClick={sendToKindle} disabled={sending}>
+                <i className={sending ? 'fas fa-spinner fa-spin' : 'fas fa-paper-plane'} />
+              </Button>
+            )}
             <DropdownButton as={ButtonGroup} title=" " id="bg-nested-dropdown" variant={UI_BASE_COLOR}>
               <ButtonGroup>
                 <Button

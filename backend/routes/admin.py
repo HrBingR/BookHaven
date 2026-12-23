@@ -84,9 +84,9 @@ def change_user_role(user_id, token_state):
 def reset_user_password(user_id, token_state):
     """Reset a user's password (local-auth users only)"""
     data = request.get_json(silent=True)
-    if data is None or "new_password" not in data:
-        return jsonify({"error": "No password submitted"})
-    new_password = data.get('new_password', None)
+    new_password = data.get("new_password") if isinstance(data, dict) else None
+    if not isinstance(new_password, str) or not new_password.strip():
+        return jsonify({"error": "No password submitted"}), 400
     session = get_session()
     try:
         user = session.query(Users).filter_by(id=user_id).first()

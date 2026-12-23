@@ -1,0 +1,59 @@
+name: Test BookHaven
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: bookhaven_test
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bookhaven_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Build application image
+        run: docker build -t bookhaven:test .
+      - name: Run SQLite tests
+        run: |
+          docker run --rm --network host --entrypoint sh \
+            -v "$GITHUB_WORKSPACE/backend/tests:/fixtures:ro" bookhaven:test \
+            -ec 'cp -r /fixtures tests && python -m pytest -q'
+      - name: Test PostgreSQL 17 migrations and application
+        run: |
+          docker run --rm --network host --entrypoint sh \
+            -e BOOKHAVEN_TEST_POSTGRES=1 -e DB_HOST=127.0.0.1 \
+            -e DB_NAME=bookhaven_test -e DB_USER=postgres -e DB_PASSWORD=test \
+            -v "$GITHUB_WORKSPACE/backend/tests:/fixtures:ro" bookhaven:test \
+            -ec 'cp -r /fixtures tests && python -m pytest -q'

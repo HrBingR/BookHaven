@@ -11,7 +11,7 @@ def test_get_database_url_mysql():
 def test_get_database_url_postgres():
     from functions.db import get_database_url
     url = get_database_url()
-    assert url.startswith("postgresql://")  # Ensure the URL uses MySQL format
+    assert url.startswith("postgresql+psycopg2://")
 
 @patch("config.config.config.DB_TYPE", "sqlite")  # Patch the DB_TYPE directly
 def test_get_database_url_sqlite():

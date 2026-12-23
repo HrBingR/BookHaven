@@ -4,7 +4,8 @@ from alembic.config import Config
 from unittest.mock import patch
 from datetime import datetime, timezone
 from bcrypt import hashpw, gensalt
-from sqlalchemy import event
+from sqlalchemy import event, text
+from uuid import uuid4
 from sqlalchemy.engine import Engine
 import sqlite3
 from celery_app import make_celery
@@ -12,39 +13,16 @@ from config.config import config
 
 from routes.auth import generate_token
 
-# Define all patches at module level
+USE_POSTGRES = os.environ.get("BOOKHAVEN_TEST_POSTGRES") == "1"
 patch_settings = {
     "SECRET_KEY": "7959a31210e1d1e4a408b250d633ec0d861225e2d96c8f6a17f28f1961e672e3",
     "BASE_URL": "http://localhost:5001",
     "ADMIN_PASS": "P@ssw0rd",
-    "DB_TYPE": "test",
+    "DB_TYPE": "postgres" if USE_POSTGRES else "test",
     "ADMIN_EMAIL": "test@example.com",
     "ENVIRONMENT": "test",
     "ALLOW_UNAUTHENTICATED": "true"
 }
-
-# Create patch objects
-patches = [
-    patch(f"config.config.config.{key}", value)
-    for key, value in patch_settings.items()
-]
-
-def pytest_sessionfinish(session, exitstatus):
-    """
-    Clean up after all tests are done.
-    """
-    # Stop all patches
-    for p in patches:
-        p.stop()
-    print("Patches stopped")
-
-    # Delete the test database file
-    try:
-        if os.path.exists("tests/test.db"):
-            os.remove("tests/test.db")
-            print("Test database removed")
-    except Exception as e:
-        print(f"Warning: Could not remove test database: {e}")
 
 @pytest.fixture(scope="session")
 def celery_config():
@@ -107,21 +85,8 @@ def celery_app():
 
 @pytest.fixture(scope="session", autouse=True)
 def patch_config():
-    """Initialize all patches before any tests run"""
-    print("Starting patches")
-    # Start all patches
-    mocks = [p.start() for p in patches]
-
-    # Now import everything after patches are active
-    from config.config import config
-    from functions.db import get_database_url
-
-    yield
-
-    # Stop all patches after tests complete
-    for p in patches:  # Use the original patch objects to stop
-        p.stop()
-    print("Patches stopped")
+    with patch.multiple(config, **patch_settings):
+        yield
 
 
 @event.listens_for(Engine, "connect")
@@ -132,49 +97,39 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor.close()
 
 
-def get_test_engine():
-    """Get a singleton engine for testing"""
-    from functions.db import get_database_url
-    from sqlalchemy import create_engine
-    if not hasattr(get_test_engine, "_engine"):
-        get_test_engine._engine = create_engine(
-            get_database_url(),
-            connect_args={"check_same_thread": False},  # Allow multiple threads to use the same connection
-        )
-    return get_test_engine._engine
-
-
-def run_migrations():
-    """
-    Run Alembic migrations against the shared test database.
-    """
-    from functions.db import get_database_url
-    from models.base import Base
-    import alembic.command
-
-    print("Starting Alembic migrations")
-
-    # Get the shared engine
-    engine = get_test_engine()
-
-    # Create all tables directly
-    Base.metadata.drop_all(engine)  # Clear existing tables
-    Base.metadata.create_all(engine)  # Create new tables
-
-    # Create Alembic configuration and stamp head
-    alembic_cfg = Config("alembic.ini")
-    alembic_cfg.set_main_option("sqlalchemy.url", get_database_url())
-
-    try:
-        alembic.command.stamp(alembic_cfg, "head")
-    except Exception as e:
-        print(f"Warning: Failed to stamp database version: {e}")
-
-
 @pytest.fixture(scope="session")
-def test_engine():
-    """Provide a shared engine for all tests"""
-    return get_test_engine()
+def test_engine(patch_config):
+    from functions.db import get_engine
+
+    if not USE_POSTGRES:
+        engine = get_engine()
+        try:
+            yield engine
+        finally:
+            engine.dispose()
+            if os.path.exists("tests/test.db"):
+                os.remove("tests/test.db")
+        return
+
+    if config.DB_NAME != "bookhaven_test":
+        pytest.fail("PostgreSQL tests require a dedicated bookhaven_test database")
+    # Route sessions and Alembic open independent connections. Isolate all of
+    # them in a new schema so tests never reset an existing database.
+    schema = "test_" + uuid4().hex
+    engine = get_engine()
+    with engine.begin() as connection:
+        connection.execute(text(f"CREATE SCHEMA {schema}"))
+    try:
+        with patch.dict(os.environ, PGOPTIONS=f"-c search_path={schema}"):
+            isolated = get_engine()
+            try:
+                yield isolated
+            finally:
+                isolated.dispose()
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+        engine.dispose()
 
 
 @pytest.fixture(scope='session')
@@ -188,16 +143,21 @@ def test_session_maker(test_engine):
 @pytest.fixture(scope="session", autouse=True)
 def setup_database(patch_config, test_engine, test_session_maker):
     """
-    Ensure Alembic migrations are applied to the shared test database before any tests.
+    Migrate a fresh PostgreSQL schema or build the SQLite schema from the models.
     """
     from models.users import Users
     from models.progress_mapping import ProgressMapping
-    from models.epub_metadata import EpubMetadata  # Add this import
+    from models.epub_metadata import EpubMetadata
     from models.base import Base
-    Base.metadata.drop_all(test_engine)  # Clear existing tables
-    Base.metadata.create_all(test_engine)  # Create new tables
-
-    run_migrations()
+    if USE_POSTGRES:
+        from alembic import command
+        migration = Config("alembic.ini")
+        command.upgrade(migration, "fe315edf4933")
+        command.downgrade(migration, "62c31a6df1a0")
+        command.upgrade(migration, "head")
+    else:
+        Base.metadata.drop_all(test_engine)
+        Base.metadata.create_all(test_engine)
 
     # Use the shared session maker
     session = test_session_maker()
@@ -210,14 +170,14 @@ def setup_database(patch_config, test_engine, test_session_maker):
             username="administrator",
             email="test@example.com",
             password_hash=hashed_password,
-            is_admin=True
+            role="admin"
         )
         other_user = Users(
             id=50,
             username="other",
             email="other@example.com",
             password_hash=hashed_password,
-            is_admin=False
+            role="user"
         )
         other_user2 = Users(
             id=51,
@@ -225,7 +185,7 @@ def setup_database(patch_config, test_engine, test_session_maker):
             email="other2@example.com",
             password_hash=hashed_password,
             auth_type="oidc",
-            is_admin=False
+            role="user"
         )
         totp_user = Users(
             id=49,
@@ -241,7 +201,7 @@ def setup_database(patch_config, test_engine, test_session_maker):
             email="other3@example.com",
             password_hash=hashed_password,
             auth_type="local",
-            is_admin=False
+            role="user"
         )
         session.add(totp_user)
         session.add(admin_user)
@@ -285,6 +245,13 @@ def setup_database(patch_config, test_engine, test_session_maker):
             updated_at=datetime.now(timezone.utc)
         )
         session.add(progress)
+        if USE_POSTGRES:
+            # Explicit fixture IDs do not advance PostgreSQL sequences.
+            session.flush()
+            for table in ("users", "epub_metadata", "progress_mapping"):
+                session.execute(text(
+                    f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), max(id)) FROM {table}"
+                ))
 
         session.commit()
     except Exception as e:
@@ -325,7 +292,7 @@ def client(app):
 @pytest.fixture
 def headers():
     from routes.auth import generate_token
-    token = generate_token(user_id=2, user_is_admin=True, user_email="test@example.com")
+    token = generate_token(user_id=2, user_role="admin", user_email="test@example.com")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}"
@@ -333,7 +300,7 @@ def headers():
 
 @pytest.fixture
 def form_headers():
-    token = generate_token(user_id=2, user_is_admin=True, user_email="test@example.com")
+    token = generate_token(user_id=2, user_role="admin", user_email="test@example.com")
     return {
         "Content-Type": "application/x-www-form-urlencoded",
         "Authorization": f"Bearer {token}"
@@ -341,24 +308,24 @@ def form_headers():
 
 @pytest.fixture
 def form_with_image_headers():
-    token = generate_token(user_id=2, user_is_admin=True, user_email="test@example.com")
+    token = generate_token(user_id=2, user_role="admin", user_email="test@example.com")
     return {
         "Content-Type": "multipart/form-data",
         "Authorization": f"Bearer {token}"
     }
 
-def generate_expired_token(user_id, user_is_admin):
+def generate_expired_token(user_id, user_role):
     import jwt
     from datetime import datetime, timezone, timedelta
     return jwt.encode(
-        {'user_id': user_id, 'user_is_admin':user_is_admin, 'exp': datetime.now(timezone.utc) - timedelta(hours=24)},
+        {'user_id': user_id, 'user_role':user_role, 'exp': datetime.now(timezone.utc) - timedelta(hours=24)},
         config.SECRET_KEY,
         algorithm='HS256'
     )
 
 @pytest.fixture
 def headers_expired():
-    token = generate_expired_token(user_id=2, user_is_admin=True)
+    token = generate_expired_token(user_id=2, user_role="admin")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}"
@@ -367,7 +334,7 @@ def headers_expired():
 @pytest.fixture
 def headers_invalid_user():
     from routes.auth import generate_token
-    token = generate_token(user_id=500, user_is_admin=True, user_email="lolno@example.com")
+    token = generate_token(user_id=500, user_role="admin", user_email="lolno@example.com")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}"
@@ -376,7 +343,7 @@ def headers_invalid_user():
 @pytest.fixture
 def headers_other_user():
     from routes.auth import generate_token
-    token = generate_token(user_id=50, user_is_admin=True, user_email="other@example.com")
+    token = generate_token(user_id=50, user_role="user", user_email="other@example.com")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}"
@@ -385,7 +352,7 @@ def headers_other_user():
 @pytest.fixture
 def headers_other_user2():
     from routes.auth import generate_token
-    token = generate_token(user_id=51, user_is_admin=False, user_email="other@example.com")
+    token = generate_token(user_id=51, user_role="user", user_email="other@example.com")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}"
@@ -393,7 +360,7 @@ def headers_other_user2():
 @pytest.fixture
 def headers_other_user3():
     from routes.auth import generate_token
-    token = generate_token(user_id=53, user_is_admin=False, user_email="other3@example.com")
+    token = generate_token(user_id=53, user_role="user", user_email="other3@example.com")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}"
@@ -402,7 +369,7 @@ def headers_other_user3():
 @pytest.fixture
 def headers_non_admin():
     from routes.auth import generate_token
-    token = generate_token(user_id=2, user_is_admin=False, user_email="test@example.com")
+    token = generate_token(user_id=50, user_role="user", user_email="other@example.com")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}"
@@ -411,7 +378,7 @@ def headers_non_admin():
 @pytest.fixture
 def headers_media_test():
     from routes.auth import generate_token
-    token = generate_token(user_id=2, user_is_admin=True, user_email="test@example.com")
+    token = generate_token(user_id=2, user_role="admin", user_email="test@example.com")
     return {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {token}",

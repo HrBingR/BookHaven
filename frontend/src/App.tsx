@@ -1,3 +1,4 @@
+import KindleProvider from './context/KindleProvider';
 import React, { useState, useEffect } from 'react';
 import {BrowserRouter as Router, Route, Routes, Navigate} from 'react-router-dom';
 import { jwtDecode } from 'jwt-decode';
@@ -114,6 +115,7 @@ const App: React.FC = () => {
   };
 
   return (
+      <KindleProvider isLoggedIn={isLoggedIn}>
       <Router>
         <div className="d-flex">
           <Sidebar isLoggedIn={isLoggedIn} userRole={userRole} onLogout={handleLogout} />
@@ -129,6 +131,7 @@ const App: React.FC = () => {
           </div>
         </div>
       </Router>
+      </KindleProvider>
   );
 };
 

@@ -47,7 +47,7 @@ def test_change_password_missing_fields(client, db_session, headers_other_user2)
     )
 
     assert response.status_code == 400
-    assert "field(s) are required" in response.json["error"]
+    assert response.json["error"] == "Missing required fields: new password."
 
 def test_change_password_blank_fields(client, db_session, headers_other_user2):
     response = client.patch(
@@ -211,11 +211,16 @@ def test_enable_mfa_other_user2(app, client, db_session):
         # Step 4: Validate the response for successful MFA enablement
         assert enable_mfa_response.status_code == 200
         response_data = enable_mfa_response.json
-        assert response_data["message"] == "MFA Successfully Enabled"
+        assert "Validate the OTP" in response_data["message"]
         assert "totp_provisioning_url" in response_data
         assert "mfa_secret" in response_data
 
-        # Step 5: Validate user MFA fields in the database
+        # Setup is pending until the user demonstrates possession of the secret.
+        db_session.refresh(other_user2)
+        assert other_user2.mfa_enabled is False
+        otp = pyotp.TOTP(response_data["mfa_secret"].replace(" ", "")).now()
+        verified = client.post("/validate-otp", headers=headers, json={"otp": otp})
+        assert verified.status_code == 200
         db_session.expire_all()
         db_session.refresh(other_user2)
         assert other_user2.mfa_enabled is True
@@ -224,7 +229,7 @@ def test_enable_mfa_other_user2(app, client, db_session):
         # Step 6: Make sure the user cannot enable MFA again
         duplicate_mfa_response = client.post('/api/user/enable-mfa', headers=headers)
         assert duplicate_mfa_response.status_code == 400
-        assert duplicate_mfa_response.json["error"] == "User already has MFA enabled."
+        assert duplicate_mfa_response.json["error"] == "MFA is already enabled"
 
         # Step 7: Test unauthenticated access
         unauthenticated_response = client.post('/api/user/enable-mfa')

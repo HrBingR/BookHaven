@@ -25,7 +25,8 @@ def change_password(token_state):
     required_fields = ["new_password", "old_password"]
     missing_fields = [field for field in required_fields if field not in data]
     if missing_fields:
-        return jsonify({"error": f"{', '.join(missing_fields).capitalize().split("_")} field(s) required."}), 400
+        labels = ", ".join(field.replace("_", " ") for field in missing_fields)
+        return jsonify({"error": f"Missing required fields: {labels}."}), 400
     new_password = data.get("new_password")
     old_password = data.get("old_password")
     if not new_password.strip() or not old_password.strip():

@@ -1,16 +1,32 @@
+from pathlib import Path
+from uuid import uuid4
+
+from config.config import config
+from functions.metadata.scan import save_cover_image
+from functions.utils import invalidate_redis_cache
 from models.epub_metadata import EpubMetadata
 
-def test_get_cover_with_cover_image(client):
-    """
-    Test that a valid book with a cover image returns the correct image data and MIME type.
-    """
-    # Make request for the cover of an existing book (real endpoint)
-    response = client.get("/api/covers/http-www-gutenberg-org-1342")
 
-    # Validate response
-    assert response.status_code == 200
-    assert response.headers["Content-Type"] == "image/jpeg"  # Ensure the MIME type is JPEG
-    assert len(response.data) > 0  # Ensure image data is returned (non-empty binary data)
+def test_get_cover_with_cover_image(client, db_session, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "COVER_BASE_DIRECTORY", tmp_path)
+    identifier = str(uuid4())
+    cover = Path("cover.webp")
+    save_cover_image(Path("tests/test.png").read_bytes(), cover)
+    book = EpubMetadata(identifier=identifier, title="Cover test", relative_path=f"{identifier}.epub",
+                        cover_image_path=str(cover))
+    db_session.add(book)
+    db_session.commit()
+    try:
+        response = client.get(f"/api/covers/{identifier}")
+        assert response.status_code == 200
+        assert response.content_type == "image/webp"
+        assert response.data == (tmp_path / cover).read_bytes()
+        assert response.data[8:12] == b"WEBP"
+    finally:
+        invalidate_redis_cache(identifier)
+        db_session.delete(book)
+        db_session.commit()
+
 
 def test_get_cover_without_cover_image(client):
     """

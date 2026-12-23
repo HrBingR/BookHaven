@@ -99,10 +99,9 @@ def test_scan_and_store_metadata_exception_handling():
             patch("functions.metadata.scan.logger.error") as mock_logger_error:
 
         # Perform the test (forcing an exception to occur)
-        try:
+        import pytest
+        with pytest.raises(Exception, match="Simulated database failure"):
             scan_and_store_metadata("/dummy/path")
-        except Exception as e:
-            assert str(e) == "Simulated database failure"  # Check the exception is raised as expected
 
         # Assert rollback was called
         mock_session.rollback.assert_called_once()

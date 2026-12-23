@@ -35,4 +35,4 @@ def test_redis_pw():
     config = Config()
 
     with patch.object(config, "REDIS_PASSWORD", "HELLO"):
-        assert "HELLO" in config.redis_db_uri
+        assert "HELLO" in config.redis_db_uri()

@@ -232,6 +232,7 @@ def scan_and_store_metadata(base_directory, source="default"):
     except Exception as e:
         logger.error(f"Error during library scan and metadata update: {e}")
         session.rollback()
+        raise
     finally:
         logger.debug("Closing database session.")
         session.close()

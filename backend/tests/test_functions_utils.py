@@ -4,7 +4,7 @@ def test_check_required_envs_secret_key():
     with patch("config.config.config.ENVIRONMENT", "production"), \
         patch("config.config.config.SECRET_KEY", ""):
         from config.config import config
-        test, message = check_required_envs(config.SECRET_KEY, config.BASE_URL)
+        test, message = check_required_envs(config.SECRET_KEY, config.BASE_URL, config.OIDC_ENABLED)
 
         assert test is False
         assert message == "SECRET_KEY environment variable is not set. Generate one (bash) using: openssl rand -hex 32"
@@ -15,7 +15,7 @@ def test_check_required_envs_invalid_secret_key():
     with patch("config.config.config.ENVIRONMENT", "production"), \
         patch("config.config.config.SECRET_KEY", "Hello_There"):
         from config.config import config
-        test, message = check_required_envs(config.SECRET_KEY, config.BASE_URL)
+        test, message = check_required_envs(config.SECRET_KEY, config.BASE_URL, config.OIDC_ENABLED)
 
         assert test is False
         assert message == "SECRET_KEY environment variable is invalid. Generate one (bash) using: openssl rand -hex 32"
@@ -26,7 +26,7 @@ def test_check_required_envs_base_url():
     with patch("config.config.config.ENVIRONMENT", "production"), \
         patch("config.config.config.BASE_URL", ""):
         from config.config import config
-        test, message = check_required_envs(config.SECRET_KEY, config.BASE_URL)
+        test, message = check_required_envs(config.SECRET_KEY, config.BASE_URL, config.OIDC_ENABLED)
 
         assert test is False
         assert message == "BASE_URL is not set. Please set this to your application's base URL"

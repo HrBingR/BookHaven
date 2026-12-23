@@ -75,7 +75,7 @@ def download(book_identifier):
         custom_file_header = request.headers.get("file")
         if config.ENVIRONMENT == "test" and custom_file_header == "not_found":
             raise FileNotFoundError
-        return send_from_directory(config.BASE_DIRECTORY, relative_path, as_attachment=True)
+        return send_from_directory(config.BASE_DIRECTORY, relative_path, as_attachment=True, mimetype="application/epub+zip")
     except FileNotFoundError:
         invalidate_redis_cache(book_identifier)
         abort(404, description="File not found")
@@ -108,6 +108,7 @@ def serve_book_file(filename):
         custom_file_header = request.headers.get("file")
         if config.ENVIRONMENT == "test" and custom_file_header == "not_found":
             raise FileNotFoundError
-        return send_from_directory(base_directory, filename)
+        return send_from_directory(base_directory, filename,
+                                   mimetype="application/epub+zip" if filename.lower().endswith(".epub") else None)
     except FileNotFoundError:
         abort(404, description="File not found.")

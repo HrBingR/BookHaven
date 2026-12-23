@@ -28,16 +28,16 @@ def test_get_one_book(client, db_session):
 def test_get_favorites(client, db_session, headers):
     # Test query filter
     response = client.get(
-        "/api/books?favorites",
+        "/api/books?favorites=true",
         headers=headers
     )
     assert response.status_code == 200
-    assert response.json["total_books"] == 1
+    assert len(response.json["books"]) == 1
 
 def test_get_favorites_none(client, db_session, headers_other_user):
     # Test query filter
     response = client.get(
-        "/api/books?favorites",
+        "/api/books?favorites=true",
         headers=headers_other_user
     )
     assert response.status_code == 200
@@ -46,11 +46,11 @@ def test_get_favorites_none(client, db_session, headers_other_user):
 def test_get_finished(client, db_session, headers):
     # Test query filter
     response = client.get(
-        "/api/books?finished",
+        "/api/books?finished=true",
         headers=headers
     )
     assert response.status_code == 200
-    assert response.json["total_books"] == 1
+    assert len(response.json["books"]) == 1
 
 def test_get_finished_favorites(client, db_session, headers_other_user):
     # Test query filter
@@ -68,16 +68,16 @@ def test_get_finished_favorites(client, db_session, headers_other_user):
     db_session.add(progress)
     db_session.commit()
     response = client.get(
-        "/api/books?finished&favorites",
+        "/api/books?finished=true&favorites=true",
         headers=headers_other_user
     )
     assert response.status_code == 200
-    assert response.json["total_books"] == 1
+    assert len(response.json["books"]) == 1
 
 def test_get_favorites_unauthenticated(client, db_session):
     # Test query filter
     response = client.get(
-        "/api/books?favorites",
+        "/api/books?favorites=true",
     )
     assert response.status_code == 401
     assert response.json["error"] == "Unauthenticated access is not allowed"
@@ -86,7 +86,7 @@ def test_get_unknown_book(client, db_session):
     # Test empty result case
     response = client.get("/api/books?query=Unknown Book")
     response_data = response.json
-    assert len(response_data["books"]) == 0
+    assert response_data == {"message": "No books matching the specified query were found."}
 
 def test_get_all_books_exceptions(client, headers):
     """
@@ -229,7 +229,7 @@ def test_edit_book_metadata_unauthenticated(client, db_session):
     )
 
     assert response.status_code == 401
-    assert response.json["error"] == "Unauthenticated access is not allowed"
+    assert response.json["error"] == "Authentication required for this endpoint."
 
 def test_get_book_details_by_identifier(client, db_session, headers):
     """
@@ -279,7 +279,7 @@ def test_update_progress_only(client, db_session, headers):
     assert response.status_code == 200
     assert response.json["message"] == "Book progress updated successfully"
 
-    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1).first()
+    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1, user_id=2).one()
     assert updated_record.progress == "51"
 
 def test_update_finished_state_only(client, db_session, headers):
@@ -292,7 +292,7 @@ def test_update_finished_state_only(client, db_session, headers):
     assert response.status_code == 200
     assert response.json["message"] == "Book progress updated successfully"
 
-    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1).first()
+    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1, user_id=2).one()
     assert updated_record.is_finished is False
 
 def test_update_favorite_state_only(client, db_session, headers):
@@ -305,7 +305,7 @@ def test_update_favorite_state_only(client, db_session, headers):
     assert response.status_code == 200
     assert response.json["message"] == "Book progress updated successfully"
 
-    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1).first()
+    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1, user_id=2).one()
     assert updated_record.marked_favorite is True
 
 def test_update_all_states(client, db_session, headers):
@@ -318,12 +318,14 @@ def test_update_all_states(client, db_session, headers):
     assert response.status_code == 200
     assert response.json["message"] == "Book progress updated successfully"
 
-    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1).first()
+    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1, user_id=2).one()
     assert updated_record.progress == "75"
     assert updated_record.is_finished is False
     assert updated_record.marked_favorite is False
 
 def test_update_all_states_unauthenticated(client, db_session):
+    record = db_session.query(ProgressMapping).filter_by(book_id=1, user_id=2).one()
+    original = (record.progress, record.is_finished, record.marked_favorite)
     response = client.put(
         "/api/books/61cee114-a920-4427-809f-50da0678c004/progress_state",
         json={"progress": "90", "is_finished": True, "favorite": True}
@@ -331,10 +333,8 @@ def test_update_all_states_unauthenticated(client, db_session):
     assert response.status_code == 401
     assert response.json["error"] == "Unauthenticated access is not allowed"
 
-    updated_record = db_session.query(ProgressMapping).filter_by(book_id=1).first()
-    assert updated_record.progress != "90"
-    assert updated_record.is_finished is not True
-    assert updated_record.marked_favorite is not True
+    db_session.refresh(record)
+    assert (record.progress, record.is_finished, record.marked_favorite) == original
 
 def test_update_with_invalid_data(client, headers):
     """Test various invalid data scenarios"""
@@ -345,7 +345,7 @@ def test_update_with_invalid_data(client, headers):
         headers=headers
     )
     assert response.status_code == 400
-    assert response.json["error"] == "Missing one of these keys in request data: 'is_finished', ', 'progress', 'favorite'"
+    assert response.json["error"] == "Missing one of these keys in request data: 'is_finished', 'progress', 'favorite'"
 
 def test_update_with_missing_data(client, headers):
     # Missing request data
@@ -366,16 +366,18 @@ def test_update_nonexistent_book(client, headers):
     assert response.status_code == 404
     assert "error" in response.json
 
-def test_update_invalid_token(client, headers_expired, logs):
+def test_update_invalid_token(client, headers_expired, caplog):
+    caplog.set_level("DEBUG", logger="epubdl")
     response = client.put(
         "/api/books/61cee114-a920-4427-809f-50da0678c004/progress_state",
         headers=headers_expired
     )
     assert response.status_code == 401
     assert "error" in response.json
-    assert "Invalid or expired token." in logs.debug
+    assert "Invalid or expired token." in caplog.messages
 
-def test_update_invalid_user(client, headers_invalid_user, logs):
+def test_update_invalid_user(client, headers_invalid_user, caplog):
+    caplog.set_level("DEBUG", logger="epubdl")
     response = client.put(
         "/api/books/61cee114-a920-4427-809f-50da0678c004/progress_state",
         json={"progress": "100"},
@@ -383,7 +385,7 @@ def test_update_invalid_user(client, headers_invalid_user, logs):
     )
     assert response.status_code == 401
     assert "error" in response.json
-    assert "User not found." in logs.debug
+    assert "User not found." in caplog.messages
 
 def test_update_progress_new_entry(client, db_session, headers_other_user):
     response = client.put(
@@ -422,10 +424,11 @@ def test_update_book_progress_state_logging(client, headers):
             assert args[0] == "Error occurred: %s"
             assert str(args[1]) == "Simulated failure"
 
-def test_normal_with_totp_token(client, logs, headers_totp):
+def test_normal_with_totp_token(client, caplog, headers_totp):
+    caplog.set_level("DEBUG", logger="epubdl")
     response = client.put(
         "/api/books/61cee114-a920-4427-809f-50da0678c004/progress_state",
         headers=headers_totp
     )
-    assert "TOTP token detected, marking as no_token." in logs.debug
+    assert "TOTP token detected, marking as no_token." in caplog.messages
     assert response.status_code == 401

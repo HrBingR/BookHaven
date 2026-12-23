@@ -76,6 +76,14 @@ BookHaven scans and manages your local library of EPUB ebooks, and allows you to
 - **Book Requests**
   Users can now request specific books they'd like to see on the site. Admins and editors can view and resolve these requests once uploaded/added.
 
+### Send to Kindle
+
+Sign in and open **Account Settings → Send to Kindle**. Enter your SMTP host, port, username, password, From address and Send-to-Kindle address. Enable STARTTLS for explicit TLS (usually port 587) or clear it for implicit TLS (usually port 465). BookHaven connects only to public SMTP addresses and verifies the server certificate.
+
+Approve the From address in your Amazon personal document settings. After saving, use the paper-plane button beside Download to email an EPUB. The confirmation means the mail server accepted the message. BookHaven limits attachments to 50 MiB and mail providers may apply smaller limits.
+
+Settings are encrypted per account using the application’s existing `SECRET_KEY`. Keep this key stable across restarts and replicas. Changing it makes saved settings unreadable. Use **Remove** in the same form to delete saved settings and hide the button.
+
 ## Deployment
 
 ### Requirements
@@ -178,6 +186,12 @@ In the root project directory (BookHaven), run:
 ```
 Replace `tag:version` with your preferred image name and version (e.g., `bookhaven:1.0.0`).
 
+## Automated tests
+
+The [test workflow](.github/workflows/test.yml) runs on every push and pull request. It builds the frontend and Docker image, then runs the full backend suite against SQLite and PostgreSQL 17 with Redis. It does not publish images or deploy the application.
+
+The PostgreSQL run requires a dedicated database named `bookhaven_test` and `BOOKHAVEN_TEST_POSTGRES=1`. Each run creates a temporary schema, applies the migrations, rolls back the Kindle revision, upgrades to the current head and removes the schema after testing. The SQLite run uses the SQLAlchemy models.
+
 ## Change log:
 
 Note: The below is a highly summarized change-log for all but the latest versions.
@@ -218,6 +232,5 @@ For the detailed per-version changelog see [CHANGELOG](CHANGELOG.md)
 
 ## TODO:
 
-- Update tests with latest additions
 - Explore support for other formats
 - Explore adding more metadata fields for editing

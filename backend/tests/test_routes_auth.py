@@ -48,7 +48,7 @@ def test_login_invalid_credentials(client, db_session):
     })
 
     assert response.status_code == 401
-    assert response.json["error"] == "Invalid credentials"
+    assert response.json["error"] == "Incorrect username or password."
 
     user = db_session.query(Users).filter_by(username="administrator").first()
     assert user.failed_login_count == 1
@@ -147,6 +147,10 @@ def test_check_otp(app, client, db_session):
         assert otp_response.status_code == 200
         otp_token = otp_response.json.get('token')
         assert otp_token is not None
+        from functions.auth import verify_token
+        claims = verify_token(otp_token)
+        assert claims["token_type"] == "login"
+        assert claims["user_role"] == user.role
 
         # Step 6: Test prevention of OTP reuse
         db_session.expire_all()
@@ -155,7 +159,7 @@ def test_check_otp(app, client, db_session):
         assert second_otp_response.status_code == 400
         assert "already been used" in second_otp_response.json['error']
 
-        third_otp_response = client.post('/login/check-otp', headers=headers, json={'otp': '123456'})
+        third_otp_response = client.post('/login/check-otp', headers=headers, json={'otp': 'invalid'})
         assert third_otp_response.status_code == 403
         assert "Incorrect one time pin" in third_otp_response.json["error"]
 
