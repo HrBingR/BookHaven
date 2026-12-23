@@ -61,3 +61,5 @@
   - Added per-user Send to Kindle settings and encrypted SMTP credentials.
   - Fixed MFA login, library scan retries, password reset validation and EPUB content types.
   - Updated dependencies and added automated SQLite and PostgreSQL 17 tests.
+- v1.8.1
+  - Restored the Account button for Cloudflare Access users. It opens Send to Kindle directly, with password, MFA and OIDC controls hidden.

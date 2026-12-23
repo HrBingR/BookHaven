@@ -14,7 +14,7 @@ const Sidebar: React.FC<{ isLoggedIn: boolean, userRole: UserRole, onLogout: () 
     const [showAccountModal, setShowAccountModal] = useState(false);
     const [showAdminModal, setShowAdminModal] = useState(false);
     const [showRequestsModal, setShowRequestsModal] = useState(false);
-    const { UI_BASE_COLOR, CF_ACCESS_AUTH, REQUESTS_ENABLED } = useConfig();
+    const { UI_BASE_COLOR, REQUESTS_ENABLED } = useConfig();
 
     useEffect(() => {
         const handleResize = () => {
@@ -59,20 +59,12 @@ const Sidebar: React.FC<{ isLoggedIn: boolean, userRole: UserRole, onLogout: () 
                     </Link>
                     {isLoggedIn && (
                         <>
-                            {!CF_ACCESS_AUTH && (
-                                <button
-                                    className="list-group-item list-group-item-action bg-light border-0"
-                                    onClick={() => setShowAccountModal(true)}
-                                    style={{
-                                        textAlign: 'left',
-                                        background: 'none',
-                                        outline: 'none',
-                                        cursor: 'pointer',
-                                    }}
-                                >
-                                    <i className="fas fa-gear me-2"></i> Account
-                                </button>
-                            )}
+                            <button
+                                className="list-group-item list-group-item-action bg-light border-0"
+                                onClick={() => setShowAccountModal(true)}
+                            >
+                                <i className="fas fa-gear me-2"></i> Account
+                            </button>
                             {REQUESTS_ENABLED && (
                                 <button
                                     className="list-group-item list-group-item-action bg-light border-0"

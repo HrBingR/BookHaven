@@ -22,7 +22,7 @@ const AccountModal: React.FC<AccountModalProps> = ({ onClose, show }) => {
     const [mfaSecret, setMfaSecret] = useState('');
     const [isMfaEnabled, setIsMfaEnabled] = useState(false);
     const [isOidcEnabled, setIsOidcEnabled] = useState(false);
-    const { UI_BASE_COLOR, OIDC_ENABLED } = useConfig();
+    const { UI_BASE_COLOR, OIDC_ENABLED, CF_ACCESS_AUTH } = useConfig();
 
     const mfaStatus = async () => {
         try {
@@ -44,10 +44,10 @@ const AccountModal: React.FC<AccountModalProps> = ({ onClose, show }) => {
     };
 
     useEffect(() => {
-            mfaStatus();
-            oidcStatus();
-        },
-        []);
+        if (!show || CF_ACCESS_AUTH) return;
+        mfaStatus();
+        oidcStatus();
+    }, [show, CF_ACCESS_AUTH]);
 
     // Go back to the main menu
     const handleCancel = () => {
@@ -139,6 +139,9 @@ const AccountModal: React.FC<AccountModalProps> = ({ onClose, show }) => {
     }
 
     function renderView() {
+        if (CF_ACCESS_AUTH) {
+            return <KindleForm onBack={handleClose} />;
+        }
         switch (view) {
             case "kindle":
                 return <KindleForm onBack={handleCancel} />;

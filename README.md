@@ -78,7 +78,7 @@ BookHaven scans and manages your local library of EPUB ebooks, and allows you to
 
 ### Send to Kindle
 
-Sign in and open **Account Settings → Send to Kindle**. Enter your SMTP host, port, username, password, From address and Send-to-Kindle address. Enable STARTTLS for explicit TLS (usually port 587) or clear it for implicit TLS (usually port 465). BookHaven connects only to public SMTP addresses and verifies the server certificate.
+Sign in and choose **Account → Send to Kindle** in the sidebar. With Cloudflare Access, **Account** opens the Kindle settings directly. Enter your SMTP host, port, username, password, From address and Send-to-Kindle address. Enable STARTTLS for explicit TLS (usually port 587) or clear it for implicit TLS (usually port 465). BookHaven connects only to public SMTP addresses and verifies the server certificate.
 
 Approve the From address in your Amazon personal document settings. After saving, use the paper-plane button beside Download to email an EPUB. The confirmation means the mail server accepted the message. BookHaven limits attachments to 50 MiB and mail providers may apply smaller limits.
 
@@ -233,6 +233,8 @@ For the detailed per-version changelog see [CHANGELOG](CHANGELOG.md)
   - Added per-user Send to Kindle settings and encrypted SMTP credentials.
   - Fixed MFA login, library scan retries, password reset validation and EPUB content types.
   - Updated dependencies and added automated SQLite and PostgreSQL 17 tests.
+- v1.8.1
+  - Restored the Account button for Cloudflare Access users. It opens Send to Kindle directly, with password, MFA and OIDC controls hidden.
 
 ## TODO:
 

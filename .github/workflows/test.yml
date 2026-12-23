@@ -38,10 +38,11 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Build frontend
+      - name: Test and build frontend
         working-directory: frontend
         run: |
           npm ci
+          npm test
           npm run build
       - name: Build application image
         run: docker build -t bookhaven:test .
