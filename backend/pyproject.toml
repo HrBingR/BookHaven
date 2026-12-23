@@ -1,6 +1,6 @@
 [project]
 name = "BookHaven"
-version = "1.7.3"
+version = "1.8.0"
 description = "BookHaven scans and manages your local library of EPUB ebooks, and allows you to read and download your ebooks on any of your devices, with a sleek, modern, and responsive interface."
 readme = "../README.md"
 requires-python = ">=3.13"
