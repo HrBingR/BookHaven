@@ -57,3 +57,7 @@
   - Collapsed and streamlined redis DB config & properties to simplify usage.
 - v.1.7.1
   - Fixed some logic issues surrounding Redis
+- v1.8.0
+  - Added per-user Send to Kindle settings and encrypted SMTP credentials.
+  - Fixed MFA login, library scan retries, password reset validation and EPUB content types.
+  - Updated dependencies and added automated SQLite and PostgreSQL 17 tests.

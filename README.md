@@ -229,6 +229,10 @@ For the detailed per-version changelog see [CHANGELOG](CHANGELOG.md)
   - Updated Python and Node dependencies.
   - Migrated from Python venv to uv.
   - Migrated from gunicorn to uvicorn.
+- v1.8.0
+  - Added per-user Send to Kindle settings and encrypted SMTP credentials.
+  - Fixed MFA login, library scan retries, password reset validation and EPUB content types.
+  - Updated dependencies and added automated SQLite and PostgreSQL 17 tests.
 
 ## TODO:
 
